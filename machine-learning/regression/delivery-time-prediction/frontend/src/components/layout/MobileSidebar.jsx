@@ -44,3 +44,4 @@ export default function MobileSidebar({ isOpen, onClose }) {
     </div>
   );
 }
+

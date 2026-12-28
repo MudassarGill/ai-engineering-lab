@@ -30,3 +30,4 @@ export function formatDate(isoString) {
     year: "numeric",
   }).format(date);
 }
+

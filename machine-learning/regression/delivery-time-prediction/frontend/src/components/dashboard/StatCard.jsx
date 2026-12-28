@@ -22,3 +22,4 @@ export default function StatCard({ label, value, icon: Icon, sublabel }) {
     </Card>
   );
 }
+

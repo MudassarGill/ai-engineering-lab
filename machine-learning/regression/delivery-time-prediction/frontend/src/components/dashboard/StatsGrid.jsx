@@ -52,3 +52,4 @@ export default function StatsGrid({ summary }) {
     </div>
   );
 }
+

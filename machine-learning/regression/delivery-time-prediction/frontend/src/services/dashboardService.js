@@ -70,3 +70,4 @@ export async function getPredictionActivity(range = "30d") {
   const data = await res.json();
   return data.activity || [];
 }
+

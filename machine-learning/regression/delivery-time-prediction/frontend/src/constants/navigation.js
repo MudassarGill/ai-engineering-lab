@@ -36,3 +36,4 @@ export function getPageTitle(pathname) {
   );
   return matched ? matched.label : "Dashboard";
 }
+

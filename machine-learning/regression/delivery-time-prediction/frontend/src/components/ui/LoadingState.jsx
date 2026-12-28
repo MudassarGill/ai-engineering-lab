@@ -22,3 +22,4 @@ export default function LoadingState({ label = "Loading dashboard data..." }) {
     </div>
   );
 }
+

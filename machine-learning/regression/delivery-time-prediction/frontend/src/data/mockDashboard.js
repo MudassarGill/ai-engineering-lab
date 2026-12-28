@@ -91,3 +91,4 @@ export const MOCK_RECENT_PREDICTIONS = [
     createdAt: "2026-12-27T16:12:00Z",
   },
 ];
+
