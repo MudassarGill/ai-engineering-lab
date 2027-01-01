@@ -156,7 +156,13 @@ def daily_purchase_history(transactions, coverage_start, coverage_end):
 
 def daily_lag_features(daily):
     """Feature row at midnight uses values only from earlier complete days."""
-    features = calendar_features(daily.index.to_series()).drop(columns=["hour"])
+    dates = daily.index
+    if not isinstance(dates, pd.DatetimeIndex) or dates.empty or dates.hasnans:
+        raise ValueError("Forecast history requires a nonempty datetime index.")
+    expected_dates = pd.date_range(dates[0].normalize(), periods=len(dates), freq="D")
+    if not dates.equals(expected_dates):
+        raise ValueError("Forecast history must contain one row per consecutive day, ordered at midnight.")
+    features = calendar_features(dates.to_series()).drop(columns=["hour"])
     for column in daily:
         previous = daily[column].shift(1)
         for lag in (1, 7, 14, 28):
