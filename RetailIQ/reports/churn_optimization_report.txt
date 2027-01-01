@@ -1,0 +1,19 @@
+RetailIQ | Advanced supervised churn optimization
+
+NOT EXECUTED: This is the pre-run status. Run notebooks/08_churn_model_optimization.ipynb in Jupyter to produce the actual optimization report. The final cell replaces this file with the run's verification, metrics, timings, model selection, figures, and reload check.
+
+Published comparison from reports/phase_09_verification_and_training_report.txt
+Tuned random forest June validation: accuracy 68.03%, precision 70.59%, recall 67.75%, F1 69.14%, ROC-AUC 74.51%, average precision 73.90%.
+Previously observed August average precision: 64.09%. This benchmark is historical and will not be used for optimization or rescored in the notebook.
+
+WARNING: Only one maturity-safe inner temporal search fold is available. The next nonoverlapping 60-day holdout would extend beyond the documented source coverage. June validation comparisons do not establish out-of-period generalization.
+PASS: Preflight verified the audited checksum, the 3,558 training and 1,977 validation rows, and replay of the 15 newly engineered fields using history truncated at the earlier cutoff. Synthetic checks exercised tied-score threshold metrics and local save/reload behavior.
+SKIPPED by design when unavailable: XGBoost and CatBoost. Neither package is present in the existing Python environment checked during implementation.
+NOT EXECUTED: New fits, search trials, model comparisons, saved figures, model artifact, and reload verification are pending manual notebook execution.
+
+Files prepared for the run:
+- notebooks/08_churn_model_optimization.ipynb
+- src/training/churn_optimization.py
+- src/evaluation/churn_error_analysis.py
+- reports/figures/churn_optimization/
+- models/churn/

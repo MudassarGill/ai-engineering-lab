@@ -67,3 +67,20 @@ def paired_ap_interval(target, challenger, benchmark, *, resamples=500, seed=42)
                                - average_precision_score(target[rows], benchmark[rows]))
     low, high = np.quantile(differences, [0.025, 0.975])
     return float(low), float(high)
+
+
+def prediction_importance(score_function, inputs, target, *, repeats=3, seed=42):
+    """Score column permutations for an already fitted pipeline or voting blend."""
+    rng = np.random.default_rng(seed)
+    reference = average_precision_score(target, score_function(inputs))
+    working = inputs.copy()
+    ranking = {}
+    for name in inputs:
+        original = inputs[name].to_numpy(copy=True)
+        reductions = []
+        for _ in range(repeats):
+            working[name] = rng.permutation(original)
+            reductions.append(reference - average_precision_score(target, score_function(working)))
+        ranking[name] = float(np.mean(reductions))
+        working[name] = original
+    return pd.Series(ranking, name="Mean AP reduction")
