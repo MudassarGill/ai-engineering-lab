@@ -1,0 +1,10 @@
+RetailIQ | Supplemental Phase 9 churn comparison
+PASS: Audited input checksum and chronological split checks.
+Training: 3,558 rows. Validation: 1,977 rows.
+NOT EXECUTED: Final test scoring. Prior Phase 9 results remain separate.
+XGBoost and CatBoost use fixed candidates. SMOTE is a sensitivity experiment
+with a matched logistic control and sampling confined to model.fit().
+SKIPPED XGBoost: No module named 'xgboost'
+SKIPPED CatBoost: No module named 'catboost'
+SKIPPED SMOTE + logistic regression: No module named 'imblearn'
+NOT EXECUTED: No optional candidates could be loaded.

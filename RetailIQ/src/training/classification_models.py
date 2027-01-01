@@ -46,3 +46,27 @@ def classification_models(seed=42):
         steps.append(("model", classifier))
         models[name] = Pipeline(steps)
     return models, skipped
+
+
+def smote_models(seed=42):
+    """Compare numeric logistic regression with and without fit-time SMOTE."""
+    try:
+        from imblearn.over_sampling import SMOTE
+        from imblearn.pipeline import Pipeline as ResamplingPipeline
+    except (ImportError, OSError) as error:
+        return {}, {"SMOTE + logistic regression": str(error)}
+
+    # Use the same numeric preprocessing in both arms. Avoid interpolating
+    # binary missingness indicators as if they were continuous measurements.
+    baseline = Pipeline([
+        ("impute", SimpleImputer(strategy="median")),
+        ("scale", StandardScaler()),
+        ("model", LogisticRegression(max_iter=1000, random_state=seed)),
+    ])
+    resampled = ResamplingPipeline([
+        ("impute", SimpleImputer(strategy="median")),
+        ("scale", StandardScaler()),
+        ("smote", SMOTE(random_state=seed, k_neighbors=5)),
+        ("model", LogisticRegression(max_iter=1000, random_state=seed)),
+    ])
+    return {"Matched logistic control": baseline, "SMOTE + logistic regression": resampled}, {}
