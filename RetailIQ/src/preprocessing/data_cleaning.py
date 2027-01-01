@@ -172,3 +172,32 @@ def save_cleaned_transactions(cleaned, path):
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
+
+
+def load_cleaned_transactions(path):
+    """Read a Phase 6 export without losing identifier text, and check its integrity."""
+    dtypes = {
+        "transaction_id": "Int64",
+        "quantity": "Int64",
+        "unit_price": "Float64",
+        "description_filled": "boolean",
+        **dict.fromkeys((*IDENTIFIER_COLUMNS, "country", "description", "transaction_type"), "string"),
+    }
+    cleaned = pd.read_csv(path, dtype=dtypes, keep_default_na=False, na_values=[""])
+    expected = {*dtypes, "invoice_date"}
+    if set(cleaned.columns) != expected:
+        raise ValueError("Unexpected columns in the Phase 6 export. Regenerate it from Phase 6.")
+
+    cleaned["invoice_date"] = pd.to_datetime(cleaned["invoice_date"], format="ISO8601", errors="raise")
+    transaction_ids = cleaned["transaction_id"]
+    if transaction_ids.isna().any() or not transaction_ids.is_unique:
+        raise ValueError("Cleaned transaction IDs must be present and unique.")
+    if cleaned["unit_price"].isin([float("inf"), float("-inf")]).any():
+        raise ValueError("The cleaned export contains a non-finite unit price.")
+    if not cleaned["transaction_type"].equals(classify_transactions(cleaned)):
+        raise ValueError("The cleaned transaction labels are inconsistent with the Phase 6 rules.")
+    if cleaned["description_filled"].isna().any() or (
+        cleaned["description_filled"] & cleaned["description"].isna()
+    ).any():
+        raise ValueError("The cleaned export has inconsistent description fill markers.")
+    return cleaned

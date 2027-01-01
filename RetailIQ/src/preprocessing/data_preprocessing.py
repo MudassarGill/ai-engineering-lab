@@ -1,4 +1,6 @@
-"""Reusable diagnostics for cleaning and preprocessing demonstrations."""
+"""Reusable diagnostics for cleaning, preprocessing, and exploration."""
+
+from pathlib import Path
 
 import pandas as pd
 
@@ -31,3 +33,26 @@ def iqr_bounds(values, *, multiplier=1.5):
         "Lower": q1 - multiplier * spread,
         "Upper": q3 + multiplier * spread,
     })
+
+
+def numerical_profile(frame):
+    """Summarize numeric columns, including ties for the first reported mode."""
+    profile = frame.describe(percentiles=[0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99]).T
+    modes = frame.mode()
+    profile["mode (first if tied)"] = modes.iloc[0] if not modes.empty else float("nan")
+    profile["mode count"] = modes.count()
+    profile["range"] = frame.max() - frame.min()
+    profile["IQR"] = frame.quantile(0.75) - frame.quantile(0.25)
+    profile["variance"] = frame.var()
+    profile["skewness"] = frame.skew()
+    profile["excess kurtosis"] = frame.kurt()
+    return profile
+
+
+def save_figure(figure, directory, filename):
+    """Save a Matplotlib figure under the report directory and return its path."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / filename
+    figure.savefig(path, dpi=150, bbox_inches="tight")
+    return path
