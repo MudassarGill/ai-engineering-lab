@@ -1,0 +1,201 @@
+RetailIQ | End-to-end model-readiness audit
+Audit date: 2027-01-01 (Asia/Karachi)
+Audit status: PASS
+Churn SHA-256: e00c13e49ef1864254846e85c1bfdcad9851f841d7e1e0ace11261dedf2fbd83
+
+A. Previous-phase verification
+PASS Phase 1: Reviewed project layout and notebooks/01_data_understanding.ipynb. Saved exploratory source findings were reviewed. WARNING: The historical source CSV is absent, so the old CSV-only notebook cannot be freshly replayed from this checkout.
+PASS Phase 2: Reviewed database/schema.sql and src/ingestion/load_data.py. Live PostgreSQL 18.6 showed 5 tables, 5 primary keys, 3 foreign keys, 5 extra indexes, and 541,909 raw rows. SKIPPED ingestion replay: the database was already populated, the raw CSV is absent, and this audit did not write raw records.
+PASS Phase 3: Reviewed database/connection.py and authenticated through its hidden getpass prompt. Used one read-only repeatable-read PostgreSQL snapshot; transaction_read_only=on.
+PASS Phase 4: Reviewed src/ingestion/extract_data.py, database/queries.sql, and notebook 02. Read the same ordered SELECT as the extraction helper in the live audit transaction. Independent live COUNT(*) matched all rows.
+PASS Phase 5: Reviewed notebook 03 and recomputed missingness, sign counts, duplication, and rank/linear correlations.
+PASS Phase 6: Reviewed notebook 04 and both src/preprocessing modules. Ran the existing cleaner on the live PostgreSQL snapshot, verified its rules and row integrity, and reloaded its CSV.
+PASS Phase 7: Reviewed notebook 05 and its business definitions; independently recomputed distributions and purchase/reversal classifications. SKIPPED replay of historical notebook cells; the audit runs the necessary preparation and data checks in Python.
+PASS Phase 8: Reviewed notebook 06, feature_engineering.py, feature_selection.py, target_engineering.py, and dataset_builder.py. Rebuilt all five datasets and checked CSV round trips, hashes, features, splits, and targets.
+PASS Notebook compatibility: nbformat validation and Python AST parsing succeeded for notebooks 01 through 06 and the project modules examined.
+PASS Installed runtime: pandas 3.1.2, numpy 2.5.4, matplotlib 3.11.2, scipy 1.18.1, scikit-learn 1.9.1, psycopg 3.3.6, ipykernel 7.4.0, nbformat 5.11.1.
+WARNING Local numerical-library memory pressure: the initial audit worker hit an OpenBLAS allocation error. The successful run used one BLAS/OpenMP thread, with no environment file or dependency change.
+
+Confirmed corrections
+1. src/features/feature_engineering.py: The lag API accepted an irregular calendar and returned a two-day-old value as lag 1 when the intervening day was missing. It now rejects missing, duplicate, out-of-order or non-midnight day indices. The failing January 1 ? January 3 fixture is now rejected.
+2. src/features/dataset_builder.py: Forecast validation cross-checked only the previous-day units feature. It now validates the full forecast frame against the cleaned daily history, including both targets, calendar, every lag and rolling statistic. A deliberately changed seven-day gross-sales average is now rejected.
+
+Source and cleaning results
+PostgreSQL raw shape [541909, 9]; cleaned shape [541909, 11]. Dates: 2010-12-01 08:26:00 through 2011-12-09 12:50:00.
+Usable interior day coverage: [2010-12-02, 2011-12-09).
+Raw field types: transaction_id: int64, invoice_no: str, stock_code: str, description: str, quantity: int64, invoice_date: str, unit_price: object, customer_id: str, country: str.
+Cleaned field types: transaction_id: int64, invoice_no: string, stock_code: string, description: string, quantity: int64, invoice_date: datetime64[us], unit_price: Float64, customer_id: string, country: string, description_filled: bool, transaction_type: string.
+Raw missing counts: {'description': 1454, 'customer_id': 135080}.
+Cleaned missing counts: {'description': 481, 'customer_id': 135080}.
+Cleaning modifications:
+- Exact duplicate candidates in raw data: 5,268
+- Source-confirmed duplicate rows removed: 0
+- Invoice dates converted successfully: 541,909
+- Unit prices converted successfully: 541,909
+- invoice_date conversion failures retained as missing: 0
+- unit_price conversion failures retained as missing: 0
+- customer_id values represented as string dtype: 406,829
+- invoice_no values represented as string dtype: 541,909
+- stock_code values represented as string dtype: 541,909
+- description nonblank values trimmed: 113,452
+- description blank values marked missing: 0
+- country nonblank values trimmed: 0
+- country blank values marked missing: 0
+- Descriptions filled from reliable stock codes: 973
+- Rows assigned a transaction type: 541,909
+Event counts: {'purchase': 530104, 'cancellation': 9288, 'ambiguous': 2517}.
+Independent source diagnostics:
+- invoices multiple timestamps: 43
+- invoices multiple customers: 0
+- duplicate candidates cleaned: 5,268
+- negative quantity: 10,624
+- zero quantity: 0
+- negative price: 2
+- zero price: 2,515
+- independent churn replay rows: 7,480
+- independent forecast verification rows: 344
+- independent recommendation verification rows: 385,396
+- quantity price pearson: -0.0012349245448703343
+- quantity price spearman: -0.38540705120704716
+WARNING: Exact duplicate candidates lack source confirmation and remain in the datasets. Some invoices span multiple timestamps; treat baskets as a unit at temporal split boundaries. The anonymous lines remain eligible for forecasting and anomaly analysis but cannot label customers.
+WARNING: Description fills use the full catalog history; no Phase 8 model input uses those descriptions. A future text feature requires a catalog snapshot available at scoring time.
+
+B. Exported datasets and feature distributions
+CSV readers should restore identifiers as strings and parse timestamps explicitly. The dtypes below are the validated in-memory schema used for a numeric-tolerant CSV round trip.
+
+customer_churn_features.csv: 7,480 rows ? 18 columns.
+PASS for chronological supervised training with the stated cohort and outcome. Duplicate keys 0; infinite values 0.
+Missing cells by column: {'mean_purchase_interval_days': 4490}.
+SHA-256 e00c13e49ef1864254846e85c1bfdcad9851f841d7e1e0ace11261dedf2fbd83 (identical to previous export: True).
+  string: customer_id
+  int64: frequency_orders, product_diversity
+  float64: mean_purchase_interval_days, recency_days, observed_lifetime_days, purchase_orders_per_30_days
+  Float64: monetary_gross, average_order_value, reversal_line_rate, cancellation_line_rate
+  datetime64[us]: latest_feature_timestamp, observation_start, cutoff, prediction_end
+  Int64: observed_lines
+  bool: has_repeat_purchase
+  Int8: target_churn
+  Numeric distributions (min / p1 / median / p95 / p99 / max):
+    frequency_orders: 1 / 1 / 1 / 5 / 12 / 45
+    mean_purchase_interval_days: 0 / 0.00069444 / 21.551 / 60.989 / 76.339 / 88.188
+    recency_days: 0.26944 / 0.49222 / 31.559 / 83.524 / 89.373 / 89.651
+    observed_lifetime_days: 0.30278 / 2.4224 / 85.439 / 259.46 / 269.45 / 270.64
+    monetary_gross: 0.85 / 35.4 / 401.57 / 2,443.9 / 8,828.5 / 77,184
+    product_diversity: 1 / 1 / 22 / 99 / 173 / 742
+    observed_lines: 1 / 1 / 24 / 122 / 246.05 / 2,254
+    average_order_value: 0.85 / 33.822 / 300.07 / 983.35 / 2,302.8 / 77,184
+    reversal_line_rate: 0 / 0 / 0 / 0.14286 / 0.36364 / 0.94118
+    cancellation_line_rate: 0 / 0 / 0 / 0.14286 / 0.36364 / 0.94118
+    purchase_orders_per_30_days: 0.33333 / 0.33333 / 0.33333 / 1.6667 / 4 / 15
+    target_churn: 0 / 0 / 1 / 1 / 1 / 1
+
+customer_segmentation_features.csv: 2,886 rows ? 16 columns.
+PASS for unsupervised snapshot analysis; missing intervals are structural for one-order customers. Duplicate keys 0; infinite values 0.
+Missing cells by column: {'mean_purchase_interval_days': 1502}.
+SHA-256 f651a4143a09e5c88926c91c72d652e6d52df49d1cd8cbd8e5ab88c2a16c7593 (identical to previous export: True).
+  string: customer_id
+  int64: frequency_orders, product_diversity
+  float64: mean_purchase_interval_days, recency_days, observed_lifetime_days, purchase_orders_per_30_days
+  Float64: monetary_gross, average_order_value, reversal_line_rate, cancellation_line_rate
+  datetime64[us]: latest_feature_timestamp, observation_start, cutoff
+  Int64: observed_lines
+  bool: has_repeat_purchase
+  Numeric distributions (min / p1 / median / p95 / p99 / max):
+    frequency_orders: 1 / 1 / 1 / 6 / 11 / 89
+    mean_purchase_interval_days: 0 / 0.00069444 / 20.265 / 62.121 / 74.326 / 85.91
+    recency_days: 0.16597 / 0.35347 / 24.377 / 77.545 / 87.259 / 88.543
+    observed_lifetime_days: 0.37639 / 4.4867 / 224.38 / 370.39 / 372.47 / 372.64
+    monetary_gross: 3.35 / 42.437 / 499.02 / 2,968.3 / 10,918 / 1.2374e+05
+    product_diversity: 1 / 1 / 28 / 131.75 / 238.45 / 1,222
+    observed_lines: 1 / 1 / 31 / 165.75 / 360.6 / 5,065
+    average_order_value: 3.35 / 38.395 / 310.64 / 1,059.7 / 2,429.7 / 6,207.7
+    reversal_line_rate: 0 / 0 / 0 / 0.125 / 0.36013 / 0.91667
+    cancellation_line_rate: 0 / 0 / 0 / 0.125 / 0.36013 / 0.91667
+    purchase_orders_per_30_days: 0.33333 / 0.33333 / 0.33333 / 2 / 3.6667 / 29.667
+
+transaction_anomaly_features.csv: 541,909 rows ? 19 columns.
+PASS for unsupervised scoring or reviewed-case evaluation; no confirmed anomaly labels. Duplicate keys 0; infinite values 0.
+Missing cells by column: {'customer_id': 135080}.
+SHA-256 90fd86aac1038f175590be99958fec632ad1bf6242f830a9d83a5d47a401bd72 (identical to previous export: True).
+  Int64: transaction_id, quantity, quantity_magnitude
+  string: invoice_no, stock_code, customer_id, country, transaction_type
+  datetime64[us]: invoice_date
+  Float64: unit_price, line_value
+  boolean: is_anonymous, is_cancelled_invoice, is_weekend
+  Int16: year
+  Int8: month, day, weekday, hour
+  Numeric distributions (min / p1 / median / p95 / p99 / max):
+    quantity: -80,995 / -2 / 3 / 29 / 100 / 80,995
+    unit_price: -11,062 / 0.19 / 2.08 / 9.95 / 18 / 38,970
+    line_value: -1.6847e+05 / -6.58 / 9.75 / 59.4 / 180 / 1.6847e+05
+    quantity_magnitude: 1 / 1 / 3 / 30 / 100 / 80,995
+    year: 2,010 / 2,010 / 2,011 / 2,011 / 2,011 / 2,011
+    month: 1 / 1 / 8 / 12 / 12 / 12
+    day: 1 / 1 / 15 / 29 / 31 / 31
+    weekday: 0 / 0 / 2 / 6 / 6 / 6
+    hour: 6 / 8 / 13 / 17 / 18 / 20
+
+sales_demand_forecasting_features.csv: 344 rows ? 23 columns.
+PASS for rolling-origin forecasts of recorded gross sales and units; demand censored by availability is not measured. Duplicate keys 0; infinite values 0.
+Missing cells by column: none.
+SHA-256 fa0c5f65dd785acf35d5ac599e8451696ca0f1b7da9afdf92289d7a3c09d6844 (identical to previous export: True).
+  datetime64[us]: cutoff, prediction_end
+  Int16: year
+  Int8: month, day, weekday
+  boolean: is_weekend
+  Float64: gross_sales_lag_1, gross_sales_lag_7, gross_sales_lag_14, gross_sales_lag_28, target_gross_sales
+  float64: gross_sales_mean_7, gross_sales_std_7, gross_sales_mean_28, purchased_units_mean_7, purchased_units_std_7, purchased_units_mean_28
+  Int64: purchased_units_lag_1, purchased_units_lag_7, purchased_units_lag_14, purchased_units_lag_28, target_units
+  Numeric distributions (min / p1 / median / p95 / p99 / max):
+    year: 2,010 / 2,011 / 2,011 / 2,011 / 2,011 / 2,011
+    month: 1 / 1 / 6 / 11 / 12 / 12
+    day: 1 / 1 / 15 / 29.85 / 31 / 31
+    weekday: 0 / 0 / 3 / 6 / 6 / 6
+    gross_sales_lag_1: 0 / 0 / 25,834 / 65,290 / 87,512 / 1.1442e+05
+    gross_sales_lag_7: 0 / 0 / 25,615 / 63,511 / 83,397 / 1.1442e+05
+    gross_sales_lag_14: 0 / 0 / 25,587 / 63,189 / 83,397 / 1.1442e+05
+    gross_sales_lag_28: 0 / 0 / 25,523 / 62,185 / 82,587 / 1.0961e+05
+    gross_sales_mean_7: 0 / 0 / 25,356 / 48,257 / 55,761 / 57,384
+    gross_sales_std_7: 0 / 0 / 16,728 / 31,280 / 35,040 / 38,551
+    gross_sales_mean_28: 14,912 / 15,023 / 24,105 / 47,125 / 50,635 / 51,230
+    purchased_units_lag_1: 0 / 0 / 14,144 / 34,342 / 44,212 / 82,978
+    purchased_units_lag_7: 0 / 0 / 13,978 / 33,194 / 42,617 / 82,978
+    purchased_units_lag_14: 0 / 0 / 13,966 / 33,194 / 42,617 / 82,978
+    purchased_units_lag_28: 0 / 0 / 13,862 / 31,400 / 41,050 / 82,978
+    purchased_units_mean_7: 0 / 0 / 13,813 / 24,629 / 27,535 / 29,157
+    purchased_units_std_7: 0 / 0 / 9,159.5 / 14,949 / 28,168 / 28,434
+    purchased_units_mean_28: 7,112.3 / 7,340 / 12,787 / 24,294 / 25,141 / 25,340
+    target_gross_sales: 0 / 0 / 25,939 / 65,890 / 87,512 / 1.1442e+05
+    target_units: 0 / 0 / 14,193 / 34,980 / 44,212 / 82,978
+
+recommendation_interactions.csv: 385,396 rows ? 8 columns.
+PASS for time-aware implicit ranking; no explicit ratings and unseen keys need a cold-start policy. Duplicate keys 0; infinite values 0.
+Missing cells by column: none.
+SHA-256 a18705e8bf568ed5a05f64e273f3ba45ac20d547107d9afcac08539bcb589350 (identical to previous export: True).
+  string: customer_id, stock_code, invoice_no
+  datetime64[us]: invoice_date, event_day
+  Int64: interaction_units, product_units_before_day
+  bool: implicit_purchase
+  Numeric distributions (min / p1 / median / p95 / p99 / max):
+    product_units_before_day: 0 / 0 / 1,095 / 10,259 / 23,788 / 77,978
+
+C. Chronological splits, maturity, and leakage
+Churn outcome: 1 is no new qualifying identified purchase invoice in [cutoff, cutoff+60 days). Customers enter the cohort after at least one new qualifying purchase order in [cutoff?90 days, cutoff). An invoice starts at its earliest qualifying purchase line. Temporary inactivity does not establish permanent churn.
+  train: cutoff 2011-03-02, maturity 2011-05-01, n=1,667, inactive=904, active=763.
+  train: cutoff 2011-05-01, maturity 2011-06-30, n=1,891, inactive=935, active=956.
+  validation: cutoff 2011-06-30, maturity 2011-08-29, n=1,977, inactive=1,045, active=932.
+  test: cutoff 2011-08-29, maturity 2011-10-28, n=1,945, inactive=867, active=1,078.
+PASS: Every churn label was recomputed from independently grouped order times. Every customer feature frame was replayed after removing transactions at and after its prediction cutoff. Label maturity is on or before the next evaluation cutoff.
+Forecast cutoff is midnight and its regression outcomes are sales and purchased units in the subsequent day. Zero purchased-unit outcome days: 60. All outcome values and 1/7/14/28-day lags, rolling means and deviations were independently reconstructed.
+  Forecast test: 2011-10-01 to 2011-12-08, 69 days, final maturity 2011-12-09.
+  Forecast train: 2010-12-30 to 2011-07-31, 214 days, final maturity 2011-08-01.
+  Forecast validation: 2011-08-01 to 2011-09-30, 61 days, final maturity 2011-10-01.
+Segmentation temporal evaluation cohorts (earlier fit, later validation, latest stability check): {'2011-08-01': 2025, '2011-10-01': 2151, '2011-12-09': 2886}.
+Anomaly and recommendation evaluation boundaries: train before 2011-08-01; validation 2011-08-01 to 2011-09-30; test from 2011-10-01. Keep invoices together and exclude boundary-straddling invoices from evaluation splits.
+  Anomaly split counts {'train': 285421, 'test': 170978, 'validation': 85510}; crossing invoices 0, excluded evaluation rows 0. Full export retains them.
+  Recommendation split counts {'train': 193565, 'test': 125954, 'validation': 65877}; crossing invoices 0, excluded evaluation rows 0. Full export retains them.
+  Cold-start interaction counts by unseen key: validation {'customers': 14485, 'products': 3880}; test {'customers': 28286, 'products': 6477}.
+PASS: Each recommendation popularity input was independently checked against quantities purchased through the preceding day.
+WARNING: Churn cohorts are warm-start and may contain returning customers in adjacent splits. The four cutoffs support only one strictly temporal cross-validation fold within training. Report holdout results as a single-period estimate.
+WARNING: Recorded no-purchase days do not distinguish true zero demand from closures, stockouts, or incomplete logging. The observation span cannot establish a repeatable annual cycle.
+PASS: No ingestion writes or schema changes. No final models were trained during this audit. All five exports and the cleaned source were regenerated in staging and validated before publishing. Byte-identical project files were retained.
