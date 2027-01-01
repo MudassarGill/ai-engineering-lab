@@ -2,7 +2,6 @@
 
 import csv
 from contextlib import closing
-from os import SEEK_END
 from pathlib import Path
 import sys
 from time import perf_counter
@@ -31,39 +30,54 @@ CSV_COLUMNS = (
     "CustomerID",
     "Country",
 )
-# COPY maps the CSV fields by position and treats unquoted empty fields as NULL.
+# Python parses the CSV. Psycopg handles quoting and escaping for text COPY.
 COPY_SQL = """
     COPY raw_transactions (
         invoice_no, stock_code, description, quantity, invoice_date,
         unit_price, customer_id, country
-    ) FROM STDIN WITH (FORMAT CSV, HEADER TRUE, ENCODING 'UTF8')
+    ) FROM STDIN
 """
 
 
-def copy_transactions(cursor, source, total_bytes):
-    """Stream the CSV in chunks and report the percentage sent to PostgreSQL."""
-    bytes_sent = 0
-    next_report = 10
+def read_csv_record(reader):
+    """Read one record and report its starting line if validation fails."""
+    start_line = reader.line_num + 1
+    try:
+        row = next(reader, None)
+    except csv.Error as error:
+        raise ValueError(f"Malformed CSV record starting on line {start_line}: {error}") from error
+
+    if row is not None and len(row) != len(CSV_COLUMNS):
+        raise ValueError(
+            f"CSV record starting on line {start_line} has {len(row)} columns. "
+            f"Expected {len(CSV_COLUMNS)}."
+        )
+    return row
+
+
+def copy_transactions(cursor, reader):
+    """Write validated records and return the number sent to PostgreSQL."""
+    rows_sent = 0
     print(f"Copying {CSV_PATH.name} into raw_transactions...", flush=True)
 
     with cursor.copy(COPY_SQL) as copy:
-        while chunk := source.read(1024 * 1024):
-            copy.write(chunk)
-            bytes_sent += len(chunk)
-            percent = min(100, bytes_sent * 100 // total_bytes)
-            if percent >= next_report:
-                print(f"CSV sent: {percent}%", flush=True)
-                next_report = (percent // 10 + 1) * 10
+        while (row := read_csv_record(reader)) is not None:
+            # Empty fields become SQL NULL. Keep all other field text as supplied.
+            copy.write_row([value if value != "" else None for value in row])
+            rows_sent += 1
+            if rows_sent % 50_000 == 0 or rows_sent == EXPECTED_ROWS:
+                print(f"Rows sent: {rows_sent:,} / {EXPECTED_ROWS:,}", flush=True)
+    return rows_sent
 
 
 def load_transactions():
     """Load the dataset once and return the row count and whether it was loaded."""
-    with CSV_PATH.open("rb") as source:
-        header = next(csv.reader([source.readline().decode("utf-8-sig")]))
-        if tuple(header) != CSV_COLUMNS:
-            raise ValueError(f"Unexpected CSV header in {CSV_PATH.name}: {header}")
-        total_bytes = source.seek(0, SEEK_END)
-        source.seek(0)
+    # The CSV uses a UTF-8 BOM, commas, and Excel-style double quoting.
+    with CSV_PATH.open(encoding="utf-8-sig", newline="") as source:
+        reader = csv.reader(source, dialect="excel", strict=True)
+        header = read_csv_record(reader)
+        if header is None or tuple(header) != CSV_COLUMNS:
+            raise ValueError(f"Unexpected CSV header on line 1 in {CSV_PATH.name}: {header}")
 
         # Close the connection even if committing or rolling back raises an error.
         with (
@@ -83,7 +97,9 @@ def load_transactions():
                     f"Expected an empty table or a complete load of {EXPECTED_ROWS:,} rows."
                 )
 
-            copy_transactions(cursor, source, total_bytes)
+            rows_sent = copy_transactions(cursor, reader)
+            if rows_sent != EXPECTED_ROWS:
+                raise ValueError(f"Expected {EXPECTED_ROWS:,} CSV records, but found {rows_sent:,}.")
             cursor.execute("SELECT COUNT(*) FROM raw_transactions")
             row_count = cursor.fetchone()[0]
             if row_count != EXPECTED_ROWS:
