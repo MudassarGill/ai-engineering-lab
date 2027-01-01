@@ -1,6 +1,7 @@
 """Load the Online Retail CSV into raw_transactions with PostgreSQL COPY."""
 
 import csv
+from contextlib import closing
 from os import SEEK_END
 from pathlib import Path
 import sys
@@ -64,8 +65,12 @@ def load_transactions():
         total_bytes = source.seek(0, SEEK_END)
         source.seek(0)
 
-        # The connection context commits on success, rolls back on error, and closes.
-        with connect() as connection, connection.cursor() as cursor:
+        # Close the connection even if committing or rolling back raises an error.
+        with (
+            closing(connect()) as connection,
+            connection.transaction(),
+            connection.cursor() as cursor,
+        ):
             # Serialize the count check and COPY so concurrent runs cannot both load.
             cursor.execute("LOCK TABLE raw_transactions IN SHARE ROW EXCLUSIVE MODE")
             cursor.execute("SELECT COUNT(*) FROM raw_transactions")
